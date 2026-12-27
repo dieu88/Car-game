@@ -18,7 +18,7 @@ Le trafic comprend cinq catégories visuelles, construites avec des cubes et cyl
 | **Taxi** | Base de berline bicolore ambre/noir avec petite enseigne de toit illuminée. |
 | **Ancienne** | Long capot, habitacle étroit, ailes cylindriques, phares ronds et pare-chocs chromés ; bordeaux, crème ou turquoise patiné. |
 
-`scripts/vehicle_factory.gd` centralise ces modèles. Les roues, rayons, phares et détails répétés utilisent des géométries unitaires partagées et des `MultiMeshInstance3D`. Les teintes sont randomisées par un **RNG visuel séparé** (`visual_rng` / `visual_seed`), qui ne consomme jamais le RNG du gameplay.
+`scripts/vehicles/vehicle_factory.gd` centralise ces modèles. Les roues, rayons, phares et détails répétés utilisent des géométries unitaires partagées et des `MultiMeshInstance3D`. Les teintes sont randomisées par un **RNG visuel séparé** (`visual_rng` / `visual_seed`), qui ne consomme jamais le RNG du gameplay.
 
 **Aucune mécanique ne change** : conduite, déplacement du trafic, apparition, collisions, score, vies, nitro, cœurs et commandes sont conservés. Toutes les catégories utilisent la **même hitbox fixe** qu’auparavant ; seules leur apparence et leurs proportions visuelles varient.
 
@@ -27,15 +27,15 @@ Le trafic comprend cinq catégories visuelles, construites avec des cubes et cyl
 | Élément | Implémentation |
 |---|---|
 | **Renderer** | **Forward+ / Vulkan**, indispensable pour le fog volumétrique et le HDR. |
-| **Instancing GPU** | `scripts/instance_batch.gd` regroupe les trottoirs, lampadaires, tours, fenêtres, greebles et détails de véhicules dans des `MultiMeshInstance3D` avec géométries unitaires partagées. |
-| **Greebles** | `scripts/greebles.gd` et `scripts/vehicle_factory.gd` ajoutent des détails mécaniques modérés aux façades, bords de route et véhicules, dans des batches dédiés. |
+| **Instancing GPU** | `scripts/shared/instance_batch.gd` regroupe les trottoirs, lampadaires, tours, fenêtres, greebles et détails de véhicules dans des `MultiMeshInstance3D` avec géométries unitaires partagées. |
+| **Greebles** | `scripts/world/greebles.gd` et `scripts/vehicles/vehicle_factory.gd` ajoutent des détails mécaniques modérés aux façades, bords de route et véhicules, dans des batches dédiés. |
 | **Matériaux PBR** | Asphalte rugueux et fissuré, métal brossé, verre réfléchissant, peinture métallique avec clearcoat ; textures de rugosité et normales procédurales. |
-| **IBL** | `scripts/cyber_sky.gd` et `shaders/cyber_sky.gdshader` alimentent le fond, la lumière ambiante et les reflets avec le même ciel. |
+| **IBL** | `scripts/rendering/cyber_sky.gd` et `shaders/cyber_sky.gdshader` alimentent le fond, la lumière ambiante et les reflets avec le même ciel. |
 | **Nébuleuse** | Filaments violet/bleu en bruit de Perlin, plus un `FogVolume` localisé avec `FogMaterial` et `NoiseTexture3D`. `fog_sky_affect = 0` évite que le brouillard de profondeur masque le ciel. |
 | **Ombres** | En Élevé : lumière directionnelle à **4 splits**, flou **2,0**, distance **120**, atlas **4096** ; phares du joueur avec shadow maps et atlas positionnel **2048**. |
 | **Néons HDR** | Matériau `neon` réservé aux phares, feux, enseignes japonaises et quelques liserés. Les anciens matériaux émissifs non ciblés restent mats. |
 | **Bloom** | En Élevé : glow HDR subtil, seuil **1,0**, intensité **0,42**, bloom **0,04**, niveaux limités et blending `Screen`. |
-| **Étalonnage** | `scripts/color_grade.gd` et `shaders/color_grade.gdshader` : ombres bleu-violet, hautes lumières magenta/cyan, noirs profonds, exposition **1,18**, gamma **0,88**, contraste **1,06**. |
+| **Étalonnage** | `scripts/rendering/color_grade.gd` et `shaders/color_grade.gdshader` : ombres bleu-violet, hautes lumières magenta/cyan, noirs profonds, exposition **1,18**, gamma **0,88**, contraste **1,06**. |
 | **HUD** | La passe d’étalonnage est sur le **CanvasLayer 5**, sous le HUD du **CanvasLayer 10**, qui reste net. |
 
 La caméra conserve un FOV de **62°** et une profondeur de champ lointaine légère : distance **80**, transition **60**, intensité **0,025**.
@@ -231,9 +231,9 @@ Les dispositions AZERTY et QWERTY sont prises en charge.
 Avec Godot 4.8 dans le PATH :
 
 ```bash
-godot --headless --path . --script res://tests/smoke_test.gd
-godot --headless --path . --script res://tests/quality_test.gd
-godot --headless --path . --script res://tests/camera_clearance.gd
+godot --headless --path . --script res://tests/integration/smoke_test.gd
+godot --headless --path . --script res://tests/quality/quality_test.gd
+godot --headless --path . --script res://tests/rendering/camera_clearance.gd
 ```
 
 Résultats de la validation finale :
@@ -246,34 +246,59 @@ Résultats de la validation finale :
 
 Les journaux, le rapport `analysis.md` / `analysis.json` et les captures de cette validation sont conservés dans le dossier de session `.performance-optimization`. Les captures finales utiles sont `menu_main.png`, `menu_settings_low.png`, `menu_settings_high_advanced.png`, `menu_gameplay_low.png`, `menu_gameplay_medium.png`, `menu_gameplay_high.png`, ainsi que les séries `final_high_*`, `final_medium_*`, `final_low_*` et `final_ab_decor_*`.
 
-## Structure
+## Structure et compartimentation
+
+Les responsabilités de chaque catégorie et les règles à suivre lors des prochaines modifications sont documentées dans `AGENTS.md`. Tout nouveau fichier doit rejoindre la catégorie correspondante ; tout déplacement doit mettre à jour les `preload`, les scènes, les tests et cette documentation dans le même changement.
 
 ```text
 Godot3D/
-├── project.godot                 Configuration Godot 4.8 Forward+
-├── scenes/main.tscn              Scène Node3D principale
-├── scripts/main.gd               Course, caméra, atmosphères et rendu
-├── scripts/world_style.gd        Découpage des six biomes
-├── scripts/biome_decor.gd        Décors, routes secondaires et lampes
-├── scripts/wild_decor.gd         Désert, forêt morte et équipements industriels
-├── scripts/instance_batch.gd     Batches GPU et transforms réutilisables
-├── scripts/greebles.gd           Détails mécaniques procéduraux
-├── scripts/cyber_sky.gd          Ciel procédural partagé par l’IBL
-├── scripts/nebula.gd             FogVolume et matériaux de nébuleuse
-├── scripts/color_grade.gd        Passe d’étalonnage sous le HUD
-├── scripts/billboard.gd          Enseignes japonaises néon ciblées
-├── scripts/car_factory.gd        Matériaux PBR et véhicules décoratifs
-├── scripts/vehicle_factory.gd    Sportive du joueur et cinq catégories de trafic
-├── scripts/vehicle_lod_factory.gd Modèles visuels détaillés et simplifiés
-├── scripts/decor_lod_controller.gd LOD groupés des décors
-├── scripts/quality_manager.gd    Préréglages, paramètres, FPS et sauvegarde
-├── scripts/settings_menu.gd      Menu Qualité et réglages avancés
-├── scripts/player_car_3d.gd      Conduite et nitro inchangés
-├── scripts/traffic_car_3d.gd     Déplacement adverse et variation visuelle
-├── scripts/hud.gd                Interface Essentiel discret et accès Qualité
-├── shaders/cyber_sky.gdshader    Ciel Perlin et nébuleuse
-├── shaders/color_grade.gdshader  Étalonnage cyberpunk
-├── tests/smoke_test.gd           119 contrôles gameplay
-├── tests/quality_test.gd         44 contrôles qualité
-└── tests/camera_clearance.gd     Dégagement réel de la caméra
+├── AGENTS.md                         Règles permanentes de classement et validation
+├── project.godot                     Configuration Godot 4.8 Forward+
+├── README.md                         Guide du jeu et de son architecture
+├── assets/
+│   └── icon.svg                      Icône du projet
+├── scenes/
+│   └── main.tscn                     Scène Node3D principale
+├── scripts/
+│   ├── core/
+│   │   ├── main.gd                   Orchestration de la course et de la caméra
+│   │   └── world_style.gd            Règles et découpage des six biomes
+│   ├── gameplay/
+│   │   ├── player_car_3d.gd          Conduite et nitro
+│   │   ├── traffic_car_3d.gd         Déplacement logique du trafic
+│   │   └── heart_pickup.gd           Cœurs et ramassage
+│   ├── vehicles/
+│   │   ├── vehicle_factory.gd        Sportive et cinq catégories de trafic
+│   │   └── vehicle_lod_factory.gd    Modèles simplifiés des véhicules
+│   ├── world/
+│   │   ├── biome_decor.gd            Décors des biomes et routes secondaires
+│   │   ├── wild_decor.gd             Désert, forêt et équipements industriels
+│   │   ├── greebles.gd               Détails mécaniques des décors
+│   │   ├── billboard.gd              Enseignes japonaises
+│   │   ├── ambient_drone.gd          Drones ambiants
+│   │   ├── ambient_vehicle.gd        Véhicules décoratifs
+│   │   └── ambient_walker.gd         Passants
+│   ├── rendering/
+│   │   ├── cyber_sky.gd              Ciel procédural et IBL
+│   │   ├── nebula.gd                 Nébuleuse volumétrique
+│   │   └── color_grade.gd            Étalonnage sous le HUD
+│   ├── shared/
+│   │   ├── car_factory.gd            Primitives et matériaux PBR réutilisables
+│   │   └── instance_batch.gd         Instancing GPU et transforms partagés
+│   ├── quality/
+│   │   ├── quality_manager.gd        Préréglages, FPS et persistance
+│   │   └── decor_lod_controller.gd   LOD groupés des décors
+│   └── ui/
+│       ├── hud.gd                    Interface Essentiel discret
+│       └── settings_menu.gd          Menu Qualité et réglages avancés
+├── shaders/
+│   ├── cyber_sky.gdshader            Ciel Perlin et nébuleuse
+│   └── color_grade.gdshader          Étalonnage cyberpunk
+└── tests/
+    ├── integration/
+    │   └── smoke_test.gd             119 contrôles transverses
+    ├── quality/
+    │   └── quality_test.gd           44 contrôles qualité
+    └── rendering/
+        └── camera_clearance.gd       Dégagement réel de la caméra
 ```
